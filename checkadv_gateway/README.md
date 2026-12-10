@@ -97,6 +97,47 @@ real sai, mas o fluxo inteiro acontece — fila, worker, status assíncronos e c
 O onboarding aceita qualquer `code` (exceto começando com `FALHA`) e já deixa o número CONECTADO
 e o template APROVADO.
 
+## Resolvedor de links (`resolvedor-app`)
+
+Recebe o clique do link público `/v/{token}`, acha o grupo pelos 4 primeiros caracteres do token
+e repassa (proxy, sem redirect) à instância daquele grupo. Não confere comunicação nenhuma: quem
+valida o token e monta a página é a instância. Definição e fases: `resolvedor-links-definicao-e-fases.md`
+(projeto no Claude).
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /v/{token}` | Repassa para `{base_url_interna}/v/{token}` |
+| `POST /v/{token}/confirmar` | Repassa o formulário (até 2 KB) para `{base_url_interna}/v/{token}/confirmar` |
+| qualquer outra | `404` sem corpo |
+
+- **Roteamento:** view `v_roteamento` do banco do Gateway, copiada para a memória a cada
+  `app.link.intervalo-roteamento` (45 s). Se a leitura falhar, o último mapa continua valendo.
+- **Token inválido, prefixo desconhecido ou grupo inativo:** mesma página "código inválido" (`404`).
+- **Instância fora do ar, lenta ou com erro 5xx:** página "verificação indisponível" (`503`).
+- **Cabeçalhos:** só `Accept`, `Accept-Language` e `User-Agent` seguem para a instância, mais
+  `X-Forwarded-For` e `X-Forwarded-Proto` vistos pelo Resolvedor. Da instância voltam só
+  `Content-Type`, `Content-Language` e um `Location` que aponte para `/v/...`.
+- **Log:** só prefixo e resultado. O token nunca é registrado.
+
+Usuário de banco só com leitura na view:
+
+```sql
+CREATE USER 'checkadv_resolvedor'@'localhost' IDENTIFIED BY 'troque';
+GRANT SELECT ON checkadv_gateway.v_roteamento TO 'checkadv_resolvedor'@'localhost';
+```
+
+| Variável | Padrão |
+| --- | --- |
+| `RESOLVEDOR_PORTA` | `8082` |
+| `RESOLVEDOR_DB_URL` | `jdbc:mysql://localhost:3306/checkadv_gateway?serverTimezone=UTC` |
+| `RESOLVEDOR_DB_USUARIO` / `RESOLVEDOR_DB_SENHA` | `checkadv_resolvedor` / vazio |
+
+Rodar: `./mvnw -pl resolvedor-app -am spring-boot:run`. Testes: `./mvnw -pl resolvedor-app -am verify`
+(não precisam de banco; a instância é um servidor HTTP local).
+
+Ainda não tem (próximas fases): limite de requisições, tempo de resposta uniforme, IP do cliente
+assinado para a instância, indicador de prontidão e as rotas `/v/{token}` do lado do app CheckADV.
+
 ## Testes
 
 ```
@@ -125,7 +166,8 @@ Coleção Postman em `postman/` para testes manuais (assina as requisições soz
   e onboarding assíncrono.
 - Mensagens recebidas do cliente (opt-out por palavra-chave) entram com o webhook real; o
   `ServicoOptout.registrar` já existe.
-- Fonte do roteamento do Resolvedor: view `v_roteamento` ou `/interno/roteamento`.
+- Resolvedor: núcleo do proxy pronto (fonte do roteamento = view `v_roteamento`); faltam o
+  endurecimento, o lado da instância e a implantação (ver a seção do Resolvedor).
 - **MariaDB com o driver do MySQL descarta frações de segundo** (o MariaDB se apresenta como
   "5.5.5"). Funciona, mas em produção com MariaDB use `org.mariadb.jdbc:mariadb-java-client`
   e URL `jdbc:mariadb://`. Com MySQL 8 não há problema.

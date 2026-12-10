@@ -8,8 +8,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * 4 primeiros caracteres e repassa (proxy, não redirect) à instância do grupo.
  *
  * Não tem segredo da Meta nem lógica de verificação: a página é gerada pela instância.
- * Esqueleto; o proxy entra depois que a fonte do roteamento for decidida
- * (view v_roteamento ou rota /interno/roteamento do Gateway).
+ * O mapa prefixo → instância vem da view {@code v_roteamento} do banco do Gateway.
  */
 @SpringBootApplication
 public class ResolvedorApplication {
